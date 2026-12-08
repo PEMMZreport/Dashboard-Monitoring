@@ -124,12 +124,12 @@
       container.innerHTML =
         '<main class="auth-page">' +
           '<div class="auth-card">' +
+            '<div class="auth-logo-banner">' +
+              '<img src="assets/pemmz-logo.png" alt="Logo PEMMZ" />' +
+            '</div>' +
             '<div class="auth-brand">' +
-              '<div class="brand-mark" style="width:42px;height:42px;font-size:16px">KPI</div>' +
-              '<div>' +
-                '<h1>Sales KPI Monitoring</h1>' +
-                '<p>Pantau pencapaian tim sales B2B &amp; B2C</p>' +
-              '</div>' +
+              '<h1>Sales KPI Monitoring</h1>' +
+              '<p>Pantau pencapaian tim sales B2B &amp; B2C PEMMZ</p>' +
             '</div>' +
             '<div class="flex-between mb-4">' +
               apiModeBadge +

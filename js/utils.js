@@ -175,7 +175,7 @@
   /* Export Excel (.xls — HTML Table Excel kompatibel langsung tanpa library eksternal) */
   function exportToExcel(filename, title, headers, rows) {
     const headHtml = '<tr>' + headers.map(function (h) {
-      return '<th style="background:#EFF6FF;font-weight:bold;border:1px solid #CBD5E1;padding:6px;">' + esc(h) + '</th>';
+      return '<th style="background:#B11E24;color:#FFFFFF;font-weight:bold;border:1px solid #CBD5E1;padding:6px;">' + esc(h) + '</th>';
     }).join('') + '</tr>';
 
     const bodyHtml = rows.map(function (r) {

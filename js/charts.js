@@ -106,7 +106,7 @@
     // Titik data + tooltip
     const dotsSvg = coords.map(function (c) {
       const val = Number(c.raw.score || 0);
-      const dotColor = val >= 100 ? '#16a34a' : '#2563eb';
+      const dotColor = val >= 100 ? '#16a34a' : '#b11e24';
       const tip = shortDateLabel(c.raw.date) + ': ' + U.formatPercent(val) +
         (c.raw.submittedCount !== undefined && o.showSubmitCount ? ' (' + c.raw.submittedCount + ' input)' : '');
       return (
@@ -123,15 +123,15 @@
         '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet">' +
           '<defs>' +
             '<linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
-              '<stop offset="0%" stop-color="#2563eb" stop-opacity="0.22" />' +
-              '<stop offset="100%" stop-color="#2563eb" stop-opacity="0.01" />' +
+              '<stop offset="0%" stop-color="#b11e24" stop-opacity="0.22" />' +
+              '<stop offset="100%" stop-color="#b11e24" stop-opacity="0.01" />' +
             '</linearGradient>' +
           '</defs>' +
           gridSvg +
           targetLabelSvg +
           (coords.length > 1 ? '<path d="' + areaPath + '" fill="url(#' + gradId + ')" />' : '') +
           (coords.length > 1
-            ? '<polyline points="' + linePoints + '" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />'
+            ? '<polyline points="' + linePoints + '" fill="none" stroke="#b11e24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />'
             : '') +
           dotsSvg +
           xLabelsSvg +
@@ -163,7 +163,7 @@
     const rowsHtml = list.map(function (it) {
       const val = Number(it.value || 0);
       const widthPct = Math.min(100, Math.max(0, (val / scaleMax) * 100)).toFixed(1);
-      const color = it.color || (val >= 100 ? '#16a34a' : val >= 70 ? '#2563eb' : '#dc2626');
+      const color = it.color || (val >= 100 ? '#16a34a' : val >= 70 ? '#d97706' : '#e11d48');
       return (
         '<div class="hbar-row">' +
           '<div class="hbar-head">' +

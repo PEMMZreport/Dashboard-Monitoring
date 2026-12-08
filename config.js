@@ -14,5 +14,5 @@
  */
 window.APP_CONFIG = {
   API_URL: "https://script.google.com/macros/s/AKfycbxFHfpl5owNXHqbRX67OPdjG5bI43ytm3FtBoHMjYhJX-YF5wW7wn-fmGj8f_FanTlcFA/exec",
-  APP_NAME: "Sales KPI Monitoring",
+  APP_NAME: "PEMMZ — Sales KPI Monitoring",
 };

@@ -145,8 +145,8 @@
       '<div class="app-shell">' +
         '<aside class="sidebar" aria-label="Navigasi utama">' +
           '<div class="sidebar-brand">' +
-            '<div class="brand-mark">KPI</div>' +
-            '<div class="sidebar-brand-text"><strong>Sales KPI</strong><span>Monitoring B2B &amp; B2C</span></div>' +
+            '<img src="assets/pemmz-icon.png" alt="Logo PEMMZ" class="brand-icon-img" style="width:38px;height:38px" />' +
+            '<div class="sidebar-brand-text"><strong style="color:var(--primary);letter-spacing:0.04em">PEMMZ</strong><span>Sales KPI Monitoring</span></div>' +
           '</div>' +
           '<nav class="sidebar-nav">' + sidebarNavHtml + '</nav>' +
           '<div class="sidebar-footer">' +
@@ -168,7 +168,7 @@
             : '') +
           '<header class="top-header">' +
             '<div class="header-left">' +
-              '<div class="brand-mark">KPI</div>' +
+              '<img src="assets/pemmz-icon.png" alt="Logo PEMMZ" class="brand-icon-img" />' +
               '<div class="header-title-wrap">' +
                 '<h1 class="header-title">' + U.esc(getPageTitle(state.route, u.role)) + '</h1>' +
                 '<p class="header-sub">' + U.esc(u.name) + ' &bull; ' + U.esc(U.roleLabel(u.role)) + ' ' + U.salesTypeBadge(u.sales_type) + '</p>' +

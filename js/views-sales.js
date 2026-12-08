@@ -260,7 +260,7 @@
                     return {
                       label: k.kpi_name,
                       value: k.achievement_pct,
-                      color: k.achievement_pct >= 100 ? '#16a34a' : '#2563eb',
+                      color: k.achievement_pct >= 100 ? '#16a34a' : '#b11e24',
                     };
                   })
                 ) +

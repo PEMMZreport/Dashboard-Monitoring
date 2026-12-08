@@ -619,7 +619,7 @@
                   label: m.name,
                   badgeHtml: U.salesTypeBadge(m.sales_type),
                   value: m.total_score,
-                  color: m.total_score >= 100 ? '#16a34a' : m.total_score >= 70 ? '#2563eb' : '#dc2626',
+                  color: m.total_score >= 100 ? '#16a34a' : m.total_score >= 70 ? '#d97706' : '#e11d48',
                 };
               });
               return memberBars.length
