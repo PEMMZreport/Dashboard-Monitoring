@@ -633,25 +633,10 @@
             ? 'Perbarui pencapaian hari ini'
             : 'Simpan pencapaian';
 
-        const gpByCategory = sf.gpByCategory || {};
-        const gpCardHtml =
-          '<section class="card mb-4">' +
-            '<h2 class="card-title">GP per Kategori</h2>' +
-            '<p class="card-subtitle mb-3">Isi nominal GP harian dalam rupiah. Kolom tanpa data boleh dikosongkan.</p>' +
-            '<div class="grid-2">' +
-              Object.entries(U.GP_CATEGORIES).map(function ([key, label]) {
-                return '<div class="form-group"><label class="form-label" for="gp-' + key + '">' + U.esc(label) + '</label>' +
-                  '<input class="input tabular gp-category-input" id="gp-' + key + '" data-category="' + key +
-                  '" type="number" inputmode="decimal" step="0.01" value="' + U.esc(gpByCategory[key] ?? '') + '" /></div>';
-              }).join('') +
-            '</div>' +
-          '</section>';
-
         bodyHtml =
           '<form id="achievement-form" novalidate>' +
             '<div id="form-error-box"></div>' +
             inputsHtml +
-            gpCardHtml +
             serviceCardHtml +
             complaintsCardHtml +
             reasonHtml +
@@ -747,18 +732,6 @@
             return;
           }
 
-          const gpByCategory = {};
-          const gpInputs = [...form.querySelectorAll('.gp-category-input')];
-          if (gpInputs.some(function (input) {
-            return input.validity.badInput || (input.value !== '' && !Number.isFinite(input.valueAsNumber));
-          })) {
-            errBox.innerHTML = '<div class="banner banner-error" role="alert">Pastikan GP per kategori diisi dengan angka yang valid.</div>';
-            return;
-          }
-          gpInputs.forEach(function (input) {
-            if (input.value !== '') gpByCategory[input.dataset.category] = input.valueAsNumber;
-          });
-
           const serviceInVal = Number((sInInp && sInInp.value) || 0);
           const serviceOutVal = Number((sOutInp && sOutInp.value) || 0);
           if (isNaN(serviceInVal) || serviceInVal < 0 || isNaN(serviceOutVal) || serviceOutVal < 0) {
@@ -797,7 +770,6 @@
             service_in: serviceInVal,
             service_out: serviceOutVal,
             complaints: nonEmptyComplaints,
-            gpByCategory: gpByCategory,
           });
 
           if (!res.ok) {

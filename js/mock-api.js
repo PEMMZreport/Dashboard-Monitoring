@@ -40,6 +40,16 @@
       { kpi_id: 'KPI-005', kpi_name: 'Prospek / Leads Baru', sales_type_scope: 'B2C', unit_type: 'NUMBER', unit_label: 'Leads', is_active: true },
     ];
 
+    const demoGpKpis = [
+      { id: 'KPI-006', name: 'GP Jasa Zet', rate: 0.11 },
+      { id: 'KPI-007', name: 'GP Jasa Non Zet', rate: 0.06 },
+      { id: 'KPI-008', name: 'GP Spareparts', rate: 0.05 },
+      { id: 'KPI-009', name: 'GP System & Accessories', rate: 0.03 },
+    ];
+    demoGpKpis.forEach(function (kpi) {
+      kpis.push({ kpi_id: kpi.id, kpi_name: kpi.name, sales_type_scope: 'ALL', unit_type: 'CURRENCY', unit_label: 'Rp', is_active: true });
+    });
+
     const targets = [];
     [prevMonth, thisMonth].forEach(function (month) {
       ['USR-002', 'USR-004', 'USR-005'].forEach(function (uid) {
@@ -81,6 +91,20 @@
       });
     });
 
+    targets.filter(function (target) { return target.kpi_id === 'KPI-001'; }).forEach(function (target) {
+      demoGpKpis.forEach(function (kpi) {
+        targets.push({
+          target_id: id('TGT'),
+          period_month: target.period_month,
+          user_id: target.user_id,
+          kpi_id: kpi.id,
+          target_daily: Math.round(target.target_daily * kpi.rate),
+          target_weekly: Math.round(target.target_weekly * kpi.rate),
+          target_monthly: Math.round(target.target_monthly * kpi.rate),
+        });
+      });
+    });
+
     const achievements = [];
     const serviceOps = [];
 
@@ -90,7 +114,11 @@
       const isBackdate = Boolean(opts && opts.backdate);
       const reason = (opts && opts.reason) || '';
 
-      items.forEach(function (it) {
+      const omzet = items.find(function (item) { return item[0] === 'KPI-001'; });
+      const gpItems = omzet ? demoGpKpis.map(function (kpi) {
+        return [kpi.id, Math.round(omzet[1] * kpi.rate)];
+      }) : [];
+      items.concat(gpItems).forEach(function (it) {
         achievements.push({
           entry_id: id('ENT'),
           batch_id: bid,
@@ -117,12 +145,6 @@
           service_in: Number(opsData.service_in || 0),
           service_out: Number(opsData.service_out || 0),
           complaints: Array.isArray(opsData.complaints) ? opsData.complaints : [],
-          gpByCategory: {
-            jasa_zet: Math.round(items[0][1] * 0.11),
-            jasa_non_zet: Math.round(items[0][1] * 0.06),
-            sparepart: Math.round(items[0][1] * 0.05),
-            system_accessories: Math.round(items[0][1] * 0.03),
-          },
           is_backdate: isBackdate,
           reason: reason,
           status: status,
@@ -396,7 +418,6 @@
           service_in: ops ? Number(ops.service_in || 0) : 0,
           service_out: ops ? Number(ops.service_out || 0) : 0,
           complaints: ops && Array.isArray(ops.complaints) ? ops.complaints : [],
-          gpByCategory: ops && ops.gpByCategory ? ops.gpByCategory : {},
           items: [],
         };
       }
@@ -430,8 +451,8 @@
     return Object.keys(set).length;
   }
 
-  function buildSalesReport(members, achievements, operations, kpiMap, period, month, baseline) {
-    const report = summarizeSalesPeriod(members, achievements, operations, kpiMap);
+  function buildSalesReport(members, achievements, kpiMap, period, month, baseline) {
+    const report = summarizeSalesPeriod(members, achievements, kpiMap);
     report.previous = null;
     if (period !== 'monthly') return report;
 
@@ -440,7 +461,7 @@
     const previousMembers = members.map(function (member) {
       return Object.assign({}, member, { user_date_range: previousRange });
     });
-    const previousReport = summarizeSalesPeriod(previousMembers, achievements, operations, kpiMap);
+    const previousReport = summarizeSalesPeriod(previousMembers, achievements, kpiMap);
     const matched = new Map(previousReport.salespeople.map(function (row) { return [row.user_id, row]; }));
     const visibleIds = new Set(members.map(function (member) { return String(member.user_id); }));
     const rows = baseline || [];
@@ -459,7 +480,18 @@
     return report;
   }
 
-  function summarizeSalesPeriod(members, achievements, operations, kpiMap) {
+  function getGpKpiCategory(name) {
+    const match = name.match(/^(?:gp|gross profit)\s+(.+)$/);
+    if (!match) return '';
+    const category = match[1].replace(/^penjualan\s+/, '').replace(/\bnonzet\b/, 'non zet');
+    if (/^(?:jasa )?zet$/.test(category)) return 'jasa_zet';
+    if (/^(?:jasa )?non zet$/.test(category)) return 'jasa_non_zet';
+    if (/^spare\s?parts?$/.test(category)) return 'sparepart';
+    if (/^(?:systems?\s*(?:&|and|dan)\s*accessories|s\s*&\s*a|sa)$/.test(category)) return 'system_accessories';
+    return '';
+  }
+
+  function summarizeSalesPeriod(members, achievements, kpiMap) {
     const byUser = new Map();
     members.forEach(function (member) {
       byUser.set(String(member.user_id), { member: member, omzetByDay: new Map(), gpByCategory: {} });
@@ -479,26 +511,22 @@
       const record = findIncludedUser(row);
       const kpi = kpiMap[row.kpi_id];
       if (!record || !kpi) return;
-      const name = String(kpi.kpi_name).trim().toLowerCase().replace(/\s+/g, ' ');
+      const name = String(kpi.kpi_name).toLowerCase().replace(/[-–—:()]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const actual = Number(row.actual_value);
+      if (row.actual_value === '' || row.actual_value == null || !Number.isFinite(actual)) return;
+      const gpCategory = getGpKpiCategory(name);
+      if (gpCategory) {
+        record.gpByCategory[gpCategory] = (record.gpByCategory[gpCategory] || 0) + actual;
+        return;
+      }
       const isTotal = ['omzet', 'omzet penjualan', 'total omzet', 'total omzet penjualan'].indexOf(name) !== -1;
       const isCategory = String(kpi.unit_type).toUpperCase() === 'CURRENCY' &&
-        /^(?:penjualan )?(?:jasa zet|jasa non zet|sparepart|system\s*&\s*accessories|s\s*&\s*a)$/.test(name);
+        /^(?:penjualan )?(?:jasa zet|jasa non zet|spare\s?parts?|system\s*&\s*accessories|s\s*&\s*a)$/.test(name);
       if (!isTotal && !isCategory && !/^omzet\b/.test(name)) return;
-      const actual = Number(row.actual_value);
-      if (!Number.isFinite(actual)) return;
       const day = record.omzetByDay.get(row.entry_date) || { total: null, subtotal: 0 };
       if (isTotal && day.total === null) day.total = actual;
       if (!isTotal) day.subtotal += actual;
       record.omzetByDay.set(row.entry_date, day);
-    });
-
-    operations.forEach(function (row) {
-      const record = findIncludedUser(row);
-      if (!record) return;
-      const values = row.gpByCategory || {};
-      Object.keys(values).forEach(function (key) {
-        record.gpByCategory[key] = (record.gpByCategory[key] || 0) + values[key];
-      });
     });
 
     const categories = {};
@@ -837,7 +865,7 @@
           memberOptions: memberOptions,
           analytics: analytics,
           salesReport: me.role === 'SALES' ? null : buildSalesReport(
-            members, approved, approvedOps, kpiMap, period, effectiveMonth, db.monthlySalesBaseline
+            members, approved, kpiMap, period, effectiveMonth, db.monthlySalesBaseline
           ),
           spvOptions: spvOptions,
           pendingApprovalCount: pendingCount,
@@ -910,7 +938,6 @@
             service_in: activeOps ? Number(activeOps.service_in || 0) : 0,
             service_out: activeOps ? Number(activeOps.service_out || 0) : 0,
             complaints: activeOps && Array.isArray(activeOps.complaints) ? activeOps.complaints : [],
-            gpByCategory: activeOps && activeOps.gpByCategory ? activeOps.gpByCategory : {},
           },
         },
       };
@@ -924,16 +951,6 @@
       if (!opsCheck.ok) return { ok: false, error: opsCheck.error };
 
       const entryDate = p.entryDate;
-      const existingOps = db.serviceOps.find(function (o) {
-        return o.user_id === me.user_id && o.entry_date === entryDate && o.status === 'APPROVED';
-      });
-      const gpByCategory = p.gpByCategory === undefined ? ((existingOps && existingOps.gpByCategory) || {}) : p.gpByCategory;
-      if (!gpByCategory || typeof gpByCategory !== 'object' || Array.isArray(gpByCategory) ||
-          Object.keys(gpByCategory).some(function (key) {
-            return !Object.hasOwn(NS.utils.GP_CATEGORIES, key) || !Number.isFinite(gpByCategory[key]);
-          })) {
-        return { ok: false, error: 'GP per kategori harus berupa angka yang valid.' };
-      }
       const otherApprovedOps = db.serviceOps.filter(function (o) {
         return o.user_id === me.user_id && o.status === 'APPROVED' && o.entry_date !== entryDate;
       });
@@ -991,7 +1008,6 @@
         service_in: opsCheck.service_in,
         service_out: opsCheck.service_out,
         complaints: opsCheck.complaints,
-        gpByCategory: gpByCategory,
         is_backdate: isBackdate,
         reason: isBackdate ? String(p.reason).trim() : '',
         status: isBackdate ? 'PENDING' : 'APPROVED',
