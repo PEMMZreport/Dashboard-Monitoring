@@ -542,14 +542,20 @@
             '<p>Pilih tanggal hari Senin s/d Sabtu pada pemilih tanggal di atas.</p>' +
             '<button type="button" id="btn-pick-saturday" class="btn btn-secondary btn-sm">Pilih hari Sabtu sebelumnya</button>' +
           '</div>';
-      } else if (!data.items.length) {
-        bodyHtml =
-          '<div class="empty-state">' +
-            '<div class="empty-icon">' + U.ICONS.sliders + '</div>' +
-            '<h3>Belum ada target KPI pada bulan ' + U.esc(U.formatMonthId(data.periodMonth)) + '</h3>' +
-            '<p>Hubungi Sales Manager untuk mengatur poin KPI dan target bulan ini agar Anda bisa mulai menginput pencapaian.</p>' +
-          '</div>';
       } else {
+        const omzet = data.omzet || {};
+        const omzetValue = omzet.existing_approved ?? omzet.existing_pending ?? '';
+        const omzetHtml =
+          '<div class="card mb-3">' +
+            '<label class="form-label" for="kpi-in-omzet">Total Omzet</label>' +
+            '<p class="text-xs text-muted mb-2">Dipakai untuk laporan penjualan. Skor dihitung dari KPI bertarget.</p>' +
+            '<div class="input-group">' +
+              '<span class="input-addon">Rp</span>' +
+              '<input id="kpi-in-omzet" class="input tabular kpi-num-input" data-kpi-id="' + U.RECORDED_OMZET.kpi_id +
+                '" data-unit-type="CURRENCY" type="text" inputmode="numeric" value="' +
+                U.esc(U.formatThousandsInput(omzetValue)) + '" placeholder="0" />' +
+            '</div>' +
+          '</div>';
         const inputsHtml = data.items.map(function (it) {
           const initialVal =
             it.existing_approved !== null
@@ -636,6 +642,7 @@
         bodyHtml =
           '<form id="achievement-form" novalidate>' +
             '<div id="form-error-box"></div>' +
+            omzetHtml +
             inputsHtml +
             serviceCardHtml +
             complaintsCardHtml +
@@ -717,8 +724,9 @@
             const kpiId = inp.getAttribute('data-kpi-id');
             const isCurr = inp.getAttribute('data-unit-type') === 'CURRENCY';
             const rawVal = inp.value.trim();
+            if (kpiId === U.RECORDED_OMZET.kpi_id && rawVal === '') return;
             const parsed = isCurr ? U.parseNumericString(rawVal) : (rawVal === '' ? '' : Number(rawVal));
-            if (parsed === '' || isNaN(parsed) || parsed < 0) {
+            if (parsed === '' || !Number.isFinite(parsed) || parsed < 0) {
               hasInvalid = true;
               inp.classList.add('input-error');
             } else {

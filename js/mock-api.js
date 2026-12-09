@@ -421,7 +421,9 @@
           items: [],
         };
       }
-      const meta = kpiMap[r.kpi_id] || { kpi_name: r.kpi_id, unit_type: 'NUMBER', unit_label: '' };
+      const omzet = NS.utils.RECORDED_OMZET;
+      const meta = (r.kpi_id === omzet.kpi_id ? omzet : kpiMap[r.kpi_id]) ||
+        { kpi_name: r.kpi_id, unit_type: 'NUMBER', unit_label: '' };
       map[r.batch_id].items.push({
         entry_id: r.entry_id,
         kpi_id: r.kpi_id,
@@ -491,6 +493,24 @@
     return '';
   }
 
+  function isOmzetKpi(id, kpiMap) {
+    const kpi = kpiMap[id];
+    return id === NS.utils.RECORDED_OMZET.kpi_id || NS.utils.isOmzetKpiName(kpi && kpi.kpi_name);
+  }
+
+  function isTotalOmzetName(name) {
+    return ['omzet', 'omzet penjualan', 'total omzet', 'total omzet penjualan'].indexOf(name) !== -1;
+  }
+
+  function findRecordedOmzet(values, kpiMap) {
+    const id = NS.utils.RECORDED_OMZET.kpi_id;
+    if (values[id] !== undefined) return values[id];
+    const previousKpi = Object.keys(values).find(function (id) {
+      return kpiMap[id] && isTotalOmzetName(String(kpiMap[id].kpi_name).trim().toLowerCase().replace(/\s+/g, ' '));
+    });
+    return previousKpi ? values[previousKpi] : null;
+  }
+
   function summarizeSalesPeriod(members, achievements, kpiMap) {
     const byUser = new Map();
     members.forEach(function (member) {
@@ -509,7 +529,9 @@
 
     achievements.forEach(function (row) {
       const record = findIncludedUser(row);
-      const kpi = kpiMap[row.kpi_id];
+      const omzet = NS.utils.RECORDED_OMZET;
+      const isRecorded = row.kpi_id === omzet.kpi_id;
+      const kpi = isRecorded ? omzet : kpiMap[row.kpi_id];
       if (!record || !kpi) return;
       const name = String(kpi.kpi_name).toLowerCase().replace(/[-–—:()]+/g, ' ').replace(/\s+/g, ' ').trim();
       const actual = Number(row.actual_value);
@@ -519,12 +541,12 @@
         record.gpByCategory[gpCategory] = (record.gpByCategory[gpCategory] || 0) + actual;
         return;
       }
-      const isTotal = ['omzet', 'omzet penjualan', 'total omzet', 'total omzet penjualan'].indexOf(name) !== -1;
+      const isTotal = isRecorded || isTotalOmzetName(name);
       const isCategory = String(kpi.unit_type).toUpperCase() === 'CURRENCY' &&
         /^(?:penjualan )?(?:jasa zet|jasa non zet|spare\s?parts?|system\s*&\s*accessories|s\s*&\s*a)$/.test(name);
       if (!isTotal && !isCategory && !/^omzet\b/.test(name)) return;
       const day = record.omzetByDay.get(row.entry_date) || { total: null, subtotal: 0 };
-      if (isTotal && day.total === null) day.total = actual;
+      if (isRecorded || (isTotal && day.total === null)) day.total = actual;
       if (!isTotal) day.subtotal += actual;
       record.omzetByDay.set(row.entry_date, day);
     });
@@ -664,7 +686,7 @@
         const uType = u.sales_type || 'ALL';
         const uRange = E.computeDateRange(period, refDate, effectiveMonth, todayWib, uType);
         const uTargets = db.targets.filter(function (t) {
-          return t.user_id === u.user_id && t.period_month === effectiveMonth;
+          return t.user_id === u.user_id && t.period_month === effectiveMonth && !isOmzetKpi(t.kpi_id, kpiMap);
         });
         const uEntries = approved.filter(function (a) {
           if (a.user_id !== u.user_id) return false;
@@ -800,7 +822,7 @@
           activeUsersOnDay.forEach(function (u) {
             const mForTarget = dayStr.slice(0, 7);
             const uTargets = db.targets.filter(function (t) {
-              return t.user_id === u.user_id && t.period_month === (isMonthly ? effectiveMonth : mForTarget);
+              return t.user_id === u.user_id && t.period_month === (isMonthly ? effectiveMonth : mForTarget) && !isOmzetKpi(t.kpi_id, kpiMap);
             });
             const uEntries = approved.filter(function (a) {
               if (a.user_id !== u.user_id) return false;
@@ -878,7 +900,9 @@
       if (entryDate > todayWib) return { ok: false, error: 'Tidak diperbolehkan memilih tanggal masa depan.' };
       const isHoliday = me.sales_type === 'B2B' && E.isSunday(entryDate);
       const periodMonth = entryDate.slice(0, 7);
-      const uTargets = db.targets.filter(function (t) { return t.user_id === me.user_id && t.period_month === periodMonth; });
+      const uTargets = db.targets.filter(function (t) {
+        return t.user_id === me.user_id && t.period_month === periodMonth && !isOmzetKpi(t.kpi_id, kpiMap);
+      });
       const rows = db.achievements.filter(function (a) { return a.user_id === me.user_id && a.entry_date === entryDate; });
       const appMap = {};
       const pendMap = {};
@@ -931,6 +955,10 @@
           hasExistingApproved: Object.keys(appMap).length > 0,
           hasExistingPending: Object.keys(pendMap).length > 0,
           pendingReason: pendReason,
+          omzet: {
+            existing_approved: findRecordedOmzet(appMap, kpiMap),
+            existing_pending: findRecordedOmzet(pendMap, kpiMap),
+          },
           items: items,
           serviceForm: {
             initial_stock: Number(me.initial_service_stock || 0),
@@ -946,6 +974,19 @@
     if (action === 'achievement.submit') {
       const check = E.validateSubmission(p.entryDate, todayWib, p.reason, p.entries, me.sales_type);
       if (!check.valid) return { ok: false, error: check.error };
+      const entries = p.entries.slice();
+      const omzetId = U.RECORDED_OMZET.kpi_id;
+      const ids = new Set(entries.map(function (entry) { return String(entry.kpi_id); }));
+      if (ids.size !== entries.length) return { ok: false, error: 'Setiap kolom pencapaian hanya boleh dikirim sekali.' };
+      const onlyOmzet = ids.size === 1 && ids.has(omzetId);
+      db.achievements.forEach(function (row) {
+        if (row.user_id !== me.user_id || row.entry_date !== p.entryDate || row.status !== 'APPROVED') return;
+        const kpiId = String(row.kpi_id);
+        if (!ids.has(kpiId) && (onlyOmzet || kpiId === omzetId)) {
+          entries.push({ kpi_id: kpiId, actual_value: row.actual_value });
+          ids.add(kpiId);
+        }
+      });
 
       const opsCheck = validateComplaintsAndService(p.complaints, p.service_in, p.service_out);
       if (!opsCheck.ok) return { ok: false, error: opsCheck.error };
@@ -982,7 +1023,7 @@
         });
       }
 
-      p.entries.forEach(function (it) {
+      entries.forEach(function (it) {
         db.achievements.push({
           entry_id: id('ENT'),
           batch_id: bid,

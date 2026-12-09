@@ -107,6 +107,12 @@
     system_accessories: 'System & Accessories',
   };
 
+  const RECORDED_OMZET = { kpi_id: 'RECORDED_OMZET', kpi_name: 'Total Omzet', unit_type: 'CURRENCY', unit_label: 'Rp' };
+
+  function isOmzetKpiName(name) {
+    return /^(?:total\s+)?omzet\b/i.test(String(name || '').trim());
+  }
+
   function formatCurrency(val) {
     return 'Rp ' + formatNumber(Math.round(Number(val || 0)));
   }
@@ -245,6 +251,8 @@
     formatNumber: formatNumber,
     formatCurrency: formatCurrency,
     GP_CATEGORIES: GP_CATEGORIES,
+    RECORDED_OMZET: RECORDED_OMZET,
+    isOmzetKpiName: isOmzetKpiName,
     formatKpiValue: formatKpiValue,
     formatPercent: formatPercent,
     parseNumericString: parseNumericString,

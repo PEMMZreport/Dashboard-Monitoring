@@ -304,7 +304,7 @@
 
       // Tampilkan hanya KPI aktif yang cocok dengan tipe user (B2B/B2C/ALL)
       const eligibleKpis = kpis.filter(function (k) {
-        if (!k.is_active) return false;
+        if (!k.is_active || U.isOmzetKpiName(k.kpi_name)) return false;
         if (uType === 'ALL' || k.sales_type_scope === 'ALL') return true;
         return k.sales_type_scope === uType;
       });

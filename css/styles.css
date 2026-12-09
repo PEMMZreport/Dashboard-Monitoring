@@ -332,18 +332,18 @@ a:hover {
 @media (min-width: 1024px) {
   .app-shell {
     flex-direction: row;
+    padding-left: var(--sidebar-w);
   }
 
   .sidebar {
     display: flex;
     flex-direction: column;
     width: var(--sidebar-w);
-    flex-shrink: 0;
     background: #ffffff;
     border-right: 1px solid var(--border);
-    position: sticky;
-    top: 0;
-    height: 100vh;
+    position: fixed;
+    inset: 0 auto 0 0;
+    overflow-y: auto;
     padding: 20px 14px;
     gap: 16px;
   }

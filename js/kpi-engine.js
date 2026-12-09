@@ -179,7 +179,7 @@
       };
     }
     if (!Array.isArray(entries) || entries.length === 0) {
-      return { valid: false, error: 'Minimal 1 poin KPI harus diisi.' };
+      return { valid: false, error: 'Isi Total Omzet atau minimal satu poin KPI.' };
     }
     for (let i = 0; i < entries.length; i++) {
       const val = Number(entries[i].actual_value);
