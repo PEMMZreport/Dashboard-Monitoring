@@ -100,6 +100,13 @@
     return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n);
   }
 
+  const GP_CATEGORIES = {
+    jasa_zet: 'Jasa Zet',
+    jasa_non_zet: 'Jasa Non Zet',
+    sparepart: 'Sparepart',
+    system_accessories: 'System & Accessories',
+  };
+
   function formatCurrency(val) {
     return 'Rp ' + formatNumber(Math.round(Number(val || 0)));
   }
@@ -237,6 +244,7 @@
     formatMonthId: formatMonthId,
     formatNumber: formatNumber,
     formatCurrency: formatCurrency,
+    GP_CATEGORIES: GP_CATEGORIES,
     formatKpiValue: formatKpiValue,
     formatPercent: formatPercent,
     parseNumericString: parseNumericString,

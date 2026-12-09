@@ -254,9 +254,122 @@
     );
   }
 
+  function renderSalesBars(rows) {
+    const U = NS.utils;
+    if (!rows.length) return '<div class="chart-empty">Belum ada data omzet atau GP untuk periode ini.</div>';
+
+    const series = [{ key: 'omzet', label: 'Omzet', color: '#155e75' }, { key: 'gp', label: 'GP', color: '#b45309' }];
+    const values = rows.flatMap(function (row) { return [row.omzet || 0, row.gp || 0]; });
+    const max = Math.max(0, ...values);
+    const min = Math.min(0, ...values);
+    const stepBase = Math.pow(10, Math.floor(Math.log10((max - min || 1) / 4)));
+    const step = [1, 2, 5, 10].map(function (n) { return n * stepBase; }).find(function (candidate) {
+      return candidate >= (max - min || 1) / 4;
+    }) || 1;
+    const lower = Math.floor(min / step);
+    const upper = Math.max(lower + 1, Math.ceil(max / step));
+    const width = Math.max(400, 85 + rows.length * 104);
+    const chartBottom = 185;
+    const chartTop = 14;
+    const y = function (value) { return chartBottom - (value / step - lower) / (upper - lower) * (chartBottom - chartTop); };
+    const compact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 });
+    const grid = Array.from({ length: upper - lower + 1 }, function (_, index) {
+      const value = (lower + index) * step;
+      const point = y(value);
+      return '<line x1="65" x2="' + (width - 10) + '" y1="' + point + '" y2="' + point + '" stroke="' +
+        (value === 0 ? '#64748b' : '#e2e8f0') + '" /><text x="59" y="' + (point + 4) +
+        '" text-anchor="end" fill="#475569" font-size="11">' + U.esc(compact.format(value)) + '</text>';
+    }).join('');
+    const bars = rows.map(function (row, index) {
+      const center = 65 + (width - 75) * (index + 0.5) / rows.length;
+      const marks = series.map(function (item, seriesIndex) {
+        const value = row[item.key];
+        if (value === null) return '';
+        return '<rect x="' + (center - 27 + seriesIndex * 29) + '" y="' + Math.min(y(0), y(value)) +
+          '" width="25" height="' + Math.max(1, Math.abs(y(value) - y(0))) + '" rx="2" fill="' + item.color + '">' +
+          '<title>' + U.esc(row.name + ' · ' + item.label + ' ' + U.formatCurrency(value)) + '</title></rect>';
+      }).join('');
+      const label = row.name.length > 15 ? row.name.slice(0, 14) + '…' : row.name;
+      return marks + '<text x="' + center + '" y="207" text-anchor="middle" fill="#334155" font-size="11">' +
+        '<title>' + U.esc(row.name) + '</title>' + U.esc(label) + '</text>';
+    }).join('');
+    const legend = series.map(function (item) {
+      return '<span><span class="donut-dot" style="background:' + item.color + '"></span> ' + item.label + '</span>';
+    }).join('');
+    const details = rows.map(function (row) {
+      return '<tr><td>' + U.esc(row.name) + '</td><td>' + salesAmount(row.omzet) + '</td><td>' + salesAmount(row.gp) + '</td></tr>';
+    }).join('');
+    return '<div class="sales-chart-scroll" tabindex="0" role="region" aria-label="Grafik batang penjualan">' +
+      '<svg viewBox="0 0 ' + width + ' 220" width="' + width + '" height="220" role="img" aria-label="Batang omzet dan GP per Salesman dalam rupiah">' +
+        grid + bars + '</svg></div>' +
+      '<div class="sales-chart-legend">' + legend + '</div>' +
+      '<details><summary class="text-sm">Lihat angka per Salesman</summary>' +
+        '<table class="sales-report-table"><thead><tr><th>Salesman</th><th>Omzet</th><th>GP</th></tr></thead><tbody>' +
+          details + '</tbody></table></details>';
+  }
+
+  function salesAmount(value) {
+    return value === null ? 'Belum ada data' : NS.utils.esc(NS.utils.formatCurrency(value));
+  }
+
+  function renderGpCategories(categories) {
+    const U = NS.utils;
+    const colors = ['#155e75', '#b45309', '#166534', '#4338ca'];
+    const rows = Object.entries(U.GP_CATEGORIES).map(function ([key, label], index) {
+      return { label: label, value: categories[key] ?? null, color: colors[index] };
+    });
+    if (rows.every(function (row) { return row.value === null; })) {
+      return '<div class="chart-empty">Belum ada GP per kategori untuk periode ini.</div>';
+    }
+
+    const total = rows.reduce(function (sum, row) { return sum + (row.value || 0); }, 0);
+    const showDonut = total > 0 && rows.every(function (row) { return row.value === null || row.value >= 0; });
+    let start = 0;
+    const segments = rows.filter(function (row) { return row.value > 0; }).map(function (row) {
+      const end = start + row.value / total * 100;
+      const segment = row.color + ' ' + start + '% ' + end + '%';
+      start = end;
+      return segment;
+    });
+    const legend = rows.map(function (row) {
+      const share = showDonut && row.value !== null
+        ? ' <span class="text-xs text-muted">(' + U.esc(U.formatPercent(row.value / total * 100)) + ')</span>' : '';
+      return '<div class="donut-legend-item"><span class="donut-dot" style="background:' + row.color + '"></span>' +
+        '<span class="donut-legend-label">' + U.esc(row.label) + '</span><strong>' + salesAmount(row.value) + share + '</strong></div>';
+    }).join('');
+    const visual = showDonut
+      ? '<div class="sales-gp-donut" aria-hidden="true" style="background:conic-gradient(' + segments.join(',') + ')"></div>'
+      : '<p class="text-sm text-muted">Persentase kontribusi tersedia saat total GP positif dan semua kategori bernilai nol atau lebih.</p>';
+    return '<div class="donut-wrap">' + visual + '<div class="donut-legend">' + legend + '</div></div>' +
+      '<div class="text-sm text-muted">Total GP <strong>' + salesAmount(total) + '</strong></div>';
+  }
+
+  function renderSalesReport(report, rangeLabel) {
+    const U = NS.utils;
+    const subtitle = '<p class="card-subtitle">' + U.esc(rangeLabel) + '</p>';
+    let comparison = '';
+    if (report.previous) {
+      const monthLabel = U.esc(U.formatMonthId(report.previous.month));
+      const rows = [['Omzet', 'omzet'], ['GP', 'gp']].map(function ([label, key]) {
+        const known = report.salespeople.filter(function (row) { return row[key] !== null; });
+        const total = known.length ? known.reduce(function (sum, row) { return sum + row[key]; }, 0) : null;
+        return '<tr><th scope="row">' + label + '</th><td>' + salesAmount(total) + '</td><td>' + salesAmount(report.previous[key]) + '</td></tr>';
+      }).join('');
+      comparison = '<section class="chart-card mb-4"><h2 class="card-title">Perbandingan dengan Bulan Lalu</h2>' +
+        '<table class="sales-report-table"><thead><tr><th scope="col">Metrik</th><th scope="col">' + U.esc(rangeLabel) +
+        '</th><th scope="col">' + monthLabel + ' (bulan penuh)</th></tr></thead><tbody>' + rows + '</tbody></table></section>';
+    }
+    return '<div class="charts-grid charts-grid-equal sales-charts">' +
+      '<section class="chart-card"><div><h2 class="card-title">Omzet vs GP per Salesman</h2>' + subtitle + '</div>' +
+        renderSalesBars(report.salespeople) + '</section>' +
+      '<section class="chart-card"><div><h2 class="card-title">Kontribusi GP per Kategori</h2>' + subtitle + '</div>' +
+        renderGpCategories(report.categories) + '</section></div>' + comparison;
+  }
+
   NS.charts = {
     renderTrendLineChart: renderTrendLineChart,
     renderHorizontalBarChart: renderHorizontalBarChart,
     renderStatusDonutChart: renderStatusDonutChart,
+    renderSalesReport: renderSalesReport,
   };
 })(window);

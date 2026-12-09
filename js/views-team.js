@@ -676,6 +676,7 @@
           '</div>' +
         '</div>' +
         summaryHtml +
+        (data.salesReport ? NS.charts.renderSalesReport(data.salesReport, rangeText) : '') +
         teamServiceOpsHtml +
         chartsSectionHtml +
         singleSalesReportHtml +
@@ -891,6 +892,9 @@
       } else {
         cardsHtml = list.map(function (b) {
           const cmps = Array.isArray(b.complaints) ? b.complaints : [];
+          const gpEntries = Object.entries(U.GP_CATEGORIES).filter(function ([key]) {
+            return b.gpByCategory && Number.isFinite(b.gpByCategory[key]);
+          });
           const tableRows = b.items.map(function (it) {
             const prevTxt =
               it.previous_value !== null && it.previous_value !== undefined
@@ -917,6 +921,13 @@
                       return '<li>' + U.esc(c.description) + ' — <strong>SRO: ' + U.esc(c.sro_no) + '</strong></li>';
                     }).join('') +
                   '</ul>'
+                : '') +
+              (gpEntries.length
+                ? '<div class="mt-2"><strong>GP Diajukan</strong><ul style="margin:6px 0 0;padding-left:18px">' +
+                    gpEntries.map(function ([key, label]) {
+                      return '<li>' + U.esc(label) + ' &middot; ' + U.esc(U.formatCurrency(b.gpByCategory[key])) + '</li>';
+                    }).join('') +
+                  '</ul></div>'
                 : '') +
             '</div>';
 

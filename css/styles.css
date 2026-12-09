@@ -1526,6 +1526,63 @@ a:hover {
   height: auto;
 }
 
+.sales-charts > .chart-card,
+.sales-chart-scroll {
+  min-width: 0;
+}
+
+.sales-chart-scroll {
+  overflow-x: auto;
+}
+
+.sales-chart-scroll svg {
+  display: block;
+  min-width: 100%;
+}
+
+.sales-chart-legend {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.sales-gp-donut {
+  position: relative;
+  flex: 0 0 auto;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+}
+
+.sales-gp-donut::after {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  content: '';
+}
+
+.sales-report-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sales-report-table th,
+.sales-report-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+
+.sales-report-table tr > :first-child {
+  text-align: left;
+}
+
 .chart-empty {
   padding: 28px 16px;
   text-align: center;
