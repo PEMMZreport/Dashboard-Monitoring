@@ -117,6 +117,14 @@
     return 'Rp ' + formatNumber(Math.round(Number(val || 0)));
   }
 
+  function formatServiceCounts(ops) {
+    const counts = ops || {};
+    const inCount = counts.service_in ?? 0;
+    const outCount = counts.service_out ?? 0;
+    return 'In: ' + formatNumber(inCount) + ' (' + formatNumber(counts.cumulative_in ?? inCount) +
+      ') · Out: ' + formatNumber(outCount) + ' (' + formatNumber(counts.cumulative_out ?? outCount) + ')';
+  }
+
   function formatKpiValue(val, unitType, unitLabel) {
     if (String(unitType).toUpperCase() === 'CURRENCY') {
       return formatCurrency(val);
@@ -250,6 +258,7 @@
     formatMonthId: formatMonthId,
     formatNumber: formatNumber,
     formatCurrency: formatCurrency,
+    formatServiceCounts: formatServiceCounts,
     GP_CATEGORIES: GP_CATEGORIES,
     RECORDED_OMZET: RECORDED_OMZET,
     isOmzetKpiName: isOmzetKpiName,

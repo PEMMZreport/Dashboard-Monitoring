@@ -4,7 +4,7 @@
  * - Weekly B2B: Senin-Sabtu (Minggu libur); Weekly B2C: Senin-Minggu
  * - Modul Info Operasional (Tidak mengubah % Skor KPI):
  *   1) Komplain (multi-item: keterangan masalah + Nomor SRO)
- *   2) Service In (+), Service Out (-), Stok Awal Service (diisi SPV), & Stok Terakhir dalam kurung
+ *   2) Jumlah Service In dan Service Out per periode, dengan akumulasi bulan di dalam kurung
  */
 (function (global) {
   const NS = (global.SalesKPI = global.SalesKPI || {});
@@ -324,8 +324,8 @@
   function validateComplaintsAndService(rawComplaints, serviceInRaw, serviceOutRaw) {
     const sIn = Number(serviceInRaw === '' || serviceInRaw == null ? 0 : serviceInRaw);
     const sOut = Number(serviceOutRaw === '' || serviceOutRaw == null ? 0 : serviceOutRaw);
-    if (isNaN(sIn) || sIn < 0 || isNaN(sOut) || sOut < 0) {
-      return { ok: false, error: 'Angka Service In dan Service Out tidak boleh kurang dari 0.' };
+    if (!Number.isSafeInteger(sIn) || sIn < 0 || !Number.isSafeInteger(sOut) || sOut < 0) {
+      return { ok: false, error: 'Service In dan Service Out harus diisi dengan jumlah unit bulat, minimal 0.' };
     }
 
     const list = Array.isArray(rawComplaints) ? rawComplaints : [];
@@ -343,12 +343,11 @@
       cleaned.push({ description: desc, sro_no: sro });
     }
 
-    return { ok: true, service_in: Math.round(sIn), service_out: Math.round(sOut), complaints: cleaned };
+    return { ok: true, service_in: sIn, service_out: sOut, complaints: cleaned };
   }
 
-  function buildUserServiceSummary(u, uRange, allApprovedOps, isSundayFn) {
+  function buildUserServiceSummary(u, uRange, allApprovedOps, isSundayFn, cumulativeMonth) {
     const uType = u.sales_type || 'ALL';
-    const initialStock = Number(u.initial_service_stock || 0);
     const userOps = (allApprovedOps || []).filter(function (o) {
       if (o.user_id !== u.user_id) return false;
       if (uType === 'B2B' && isSundayFn(o.entry_date)) return false;
@@ -359,14 +358,13 @@
       return o.entry_date >= uRange.start && o.entry_date <= uRange.end;
     });
     const cumulativeOps = userOps.filter(function (o) {
-      return o.entry_date <= uRange.end;
+      return o.entry_date.slice(0, 7) === cumulativeMonth && o.entry_date <= uRange.end;
     });
 
     const periodIn = periodOps.reduce(function (s, o) { return s + Number(o.service_in || 0); }, 0);
     const periodOut = periodOps.reduce(function (s, o) { return s + Number(o.service_out || 0); }, 0);
     const cumIn = cumulativeOps.reduce(function (s, o) { return s + Number(o.service_in || 0); }, 0);
     const cumOut = cumulativeOps.reduce(function (s, o) { return s + Number(o.service_out || 0); }, 0);
-    const endingStock = initialStock + cumIn - cumOut;
 
     const complaints = [];
     periodOps.forEach(function (o) {
@@ -384,10 +382,10 @@
     complaints.sort(function (a, b) { return String(b.entry_date).localeCompare(String(a.entry_date)); });
 
     return {
-      initial_stock: initialStock,
       service_in: periodIn,
       service_out: periodOut,
-      ending_stock: endingStock,
+      cumulative_in: cumIn,
+      cumulative_out: cumOut,
       complaint_count: complaints.length,
       complaints: complaints,
     };
@@ -695,7 +693,7 @@
         });
 
         const calc = E.calculateKpiBreakdown(uTargets, uEntries, period, kpiMap);
-        const serviceSummary = buildUserServiceSummary(u, uRange, approvedOps, E.isSunday);
+        const serviceSummary = buildUserServiceSummary(u, uRange, approvedOps, E.isSunday, dateRange.end.slice(0, 7));
         const isHolidayOnRefDate = uType === 'B2B' && E.isSunday(refDate);
         const isHolidayToday = uType === 'B2B' && E.isSunday(todayWib);
         const hasSubmittedOnRefDate = approved.some(function (a) { return a.user_id === u.user_id && a.entry_date === refDate; });
@@ -777,7 +775,7 @@
         : 0;
       const pendingCount = countPendingFor(me, db);
 
-      // Agregasi Service In/Out (Stok Terakhir) & Daftar Komplain Tim (tidak memengaruhi skor)
+      // Agregasi Service In/Out dan komplain tim.
       const teamComplaints = [];
       members.forEach(function (m) {
         (m.service_ops.complaints || []).forEach(function (c) { teamComplaints.push(c); });
@@ -785,10 +783,10 @@
       teamComplaints.sort(function (a, b) { return String(b.entry_date).localeCompare(String(a.entry_date)); });
 
       const teamServiceOps = {
-        initial_stock: members.reduce(function (s, m) { return s + m.service_ops.initial_stock; }, 0),
         service_in: members.reduce(function (s, m) { return s + m.service_ops.service_in; }, 0),
         service_out: members.reduce(function (s, m) { return s + m.service_ops.service_out; }, 0),
-        ending_stock: members.reduce(function (s, m) { return s + m.service_ops.ending_stock; }, 0),
+        cumulative_in: members.reduce(function (s, m) { return s + m.service_ops.cumulative_in; }, 0),
+        cumulative_out: members.reduce(function (s, m) { return s + m.service_ops.cumulative_out; }, 0),
         complaint_count: teamComplaints.length,
         complaints: teamComplaints,
       };
@@ -915,13 +913,10 @@
         }
       });
 
-      // Ambil data Service In/Out & Komplain pada tanggal tsb + stok berjalan di luar tanggal tsb
-      const userApprovedOpsOtherDates = db.serviceOps.filter(function (o) {
-        return o.user_id === me.user_id && o.status === 'APPROVED' && o.entry_date !== entryDate;
+      const priorMonthOps = db.serviceOps.filter(function (o) {
+        return o.user_id === me.user_id && o.status === 'APPROVED' && o.entry_date >= periodMonth + '-01' &&
+          o.entry_date < entryDate && !(me.sales_type === 'B2B' && E.isSunday(o.entry_date));
       });
-      const stockBeforeDate =
-        Number(me.initial_service_stock || 0) +
-        userApprovedOpsOtherDates.reduce(function (s, o) { return s + Number(o.service_in || 0) - Number(o.service_out || 0); }, 0);
 
       const dateOpsRows = db.serviceOps.filter(function (o) {
         return o.user_id === me.user_id && o.entry_date === entryDate;
@@ -961,8 +956,8 @@
           },
           items: items,
           serviceForm: {
-            initial_stock: Number(me.initial_service_stock || 0),
-            stock_before_entry: stockBeforeDate,
+            in_before_entry: priorMonthOps.reduce(function (sum, o) { return sum + Number(o.service_in || 0); }, 0),
+            out_before_entry: priorMonthOps.reduce(function (sum, o) { return sum + Number(o.service_out || 0); }, 0),
             service_in: activeOps ? Number(activeOps.service_in || 0) : 0,
             service_out: activeOps ? Number(activeOps.service_out || 0) : 0,
             complaints: activeOps && Array.isArray(activeOps.complaints) ? activeOps.complaints : [],
@@ -992,19 +987,6 @@
       if (!opsCheck.ok) return { ok: false, error: opsCheck.error };
 
       const entryDate = p.entryDate;
-      const otherApprovedOps = db.serviceOps.filter(function (o) {
-        return o.user_id === me.user_id && o.status === 'APPROVED' && o.entry_date !== entryDate;
-      });
-      const stockBefore =
-        Number(me.initial_service_stock || 0) +
-        otherApprovedOps.reduce(function (s, o) { return s + Number(o.service_in || 0) - Number(o.service_out || 0); }, 0);
-      const projectedStock = stockBefore + opsCheck.service_in - opsCheck.service_out;
-      if (projectedStock < 0) {
-        return {
-          ok: false,
-          error: 'Service Out (' + opsCheck.service_out + ') melebihi stok service yang tersedia (' + (stockBefore + opsCheck.service_in) + '). Stok tidak boleh minus.',
-        };
-      }
 
       const isBackdate = check.isBackdate;
       const bid = id('BAT');
@@ -1142,7 +1124,7 @@
         ok: true,
         data: {
           message: decision === 'APPROVE'
-            ? 'Pengajuan backdate telah disetujui. Dashboard & stok service diperbarui.'
+            ? 'Pengajuan backdate telah disetujui. Dashboard diperbarui.'
             : 'Pengajuan backdate ditolak.',
         },
       };

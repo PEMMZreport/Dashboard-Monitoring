@@ -1,5 +1,5 @@
 /**
- * Layar 2 (Dashboard Pribadi Sales/SPV + Service In/Out (Stok) & Daftar Komplain/SRO di Daily/Weekly/Monthly),
+ * Layar 2 (Dashboard Pribadi Sales/SPV + Service In/Out & Daftar Komplain/SRO di Daily/Weekly/Monthly),
  * Layar 3 (Form Input KPI + Service In/Out + Multi-Komplain & Nomor SRO),
  * Layar 4 (Riwayat Input & Status Backdate termasuk Service & Komplain)
  */
@@ -53,7 +53,7 @@
     function doExport(format) {
       if (!lastData || !lastData.myPerformance) return;
       const perf = lastData.myPerformance;
-      const ops = perf.service_ops || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaints: [] };
+      const ops = perf.service_ops || { complaints: [] };
       const uRange = perf.user_date_range || lastData.dateRange;
       const rangeLabel =
         uRange.start === uRange.end
@@ -65,7 +65,7 @@
         return [perf.name, U.roleLabel(perf.role), perf.sales_type, period.toUpperCase(), rangeLabel, k.kpi_name, k.target, k.actual, k.achievement_pct];
       });
       rows.push([perf.name, U.roleLabel(perf.role), perf.sales_type, period.toUpperCase(), rangeLabel, 'RATA-RATA SKOR KPI', '', '', perf.total_score]);
-      rows.push([perf.name, U.roleLabel(perf.role), perf.sales_type, period.toUpperCase(), rangeLabel, 'INFO SERVICE IN / OUT (STOK)', 'Stok Awal: ' + ops.initial_stock, 'In: ' + ops.service_in + ' | Out: ' + ops.service_out + ' (Stok: ' + ops.ending_stock + ')', '-']);
+      rows.push([perf.name, U.roleLabel(perf.role), perf.sales_type, period.toUpperCase(), rangeLabel, 'SERVICE IN / OUT (AKUMULASI BULAN)', '-', U.formatServiceCounts(ops), '-']);
       if (ops.complaints && ops.complaints.length) {
         ops.complaints.forEach(function (c, idx) {
           rows.push([perf.name, U.roleLabel(perf.role), perf.sales_type, period.toUpperCase(), c.entry_date, 'KOMPLAIN #' + (idx + 1) + ' (' + c.sro_no + ')', '-', c.description, '-']);
@@ -124,7 +124,7 @@
 
     function paint(data) {
       const perf = data.myPerformance;
-      const ops = perf.service_ops || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0, complaints: [] };
+      const ops = perf.service_ops || { complaint_count: 0, complaints: [] };
       const uRange = perf.user_date_range || data.dateRange;
       const weekRuleLabel = perf.sales_type === 'B2B' ? 'WEEKLY (SENIN–SABTU)' : 'WEEKLY (SENIN–MINGGU)';
       const periodLabel = period === 'daily' ? 'DAILY' : period === 'weekly' ? weekRuleLabel : 'MONTHLY (MTD)';
@@ -159,7 +159,7 @@
           '</div>';
       }
 
-      // Kartu Info Operasional: Service In/Out (Stok Terakhir dalam kurung) & Daftar Komplain/SRO
+      // Kartu Info Operasional: Service In/Out dan komplain/SRO
       const complaintsListHtml = !ops.complaints.length
         ? '<p class="text-xs text-muted" style="margin:0">Tidak ada komplain pada periode ini.</p>'
         : '<div style="display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto">' +
@@ -181,13 +181,11 @@
           '<div class="card">' +
             '<div class="flex-between mb-2">' +
               '<span class="text-xs font-bold text-muted">INFO SERVICE IN &amp; OUT (TIDAK MENGUBAH SKOR)</span>' +
-              '<span class="badge badge-neutral tabular">Stok Awal: ' + ops.initial_stock + '</span>' +
             '</div>' +
             '<div class="tabular font-bold" style="font-size:20px;color:var(--text-primary)">' +
-              'In: ' + ops.service_in + ' &bull; Out: ' + ops.service_out + ' ' +
-              '<span style="color:var(--primary)">(Stok: ' + ops.ending_stock + ')</span>' +
+              U.esc(U.formatServiceCounts(ops)) +
             '</div>' +
-            '<p class="text-xs text-muted mt-2" style="margin-bottom:0">Angka dalam kurung adalah stok service terakhir s/d akhir periode ini.</p>' +
+            '<p class="text-xs text-muted mt-2" style="margin-bottom:0">Dalam kurung: akumulasi sejak tanggal 1 di bulan akhir periode.</p>' +
           '</div>' +
           '<div class="card">' +
             '<div class="flex-between mb-2">' +
@@ -311,7 +309,7 @@
             '<span>&bull;</span>' +
             '<span>' + U.esc(inputStatusMeta) + '</span>' +
             '<span>&bull;</span>' +
-            '<span>Service In ' + ops.service_in + ' / Out ' + ops.service_out + ' (Stok: ' + ops.ending_stock + ')</span>' +
+            '<span>Service ' + U.esc(U.formatServiceCounts(ops)) + '</span>' +
           '</div>' +
         '</section>' +
         serviceOpsSectionHtml +
@@ -469,29 +467,31 @@
       });
     }
 
-    function updateProjectedStockBadge() {
-      const sf = (formData && formData.serviceForm) || { stock_before_entry: 0 };
+    function updateServiceCounts() {
+      const sf = formData.serviceForm || {};
       const inEl = container.querySelector('#inp-service-in');
       const outEl = container.querySelector('#inp-service-out');
-      const badgeEl = container.querySelector('#projected-stock-badge');
+      const badgeEl = container.querySelector('#service-counts-preview');
       if (!inEl || !outEl || !badgeEl) return;
 
       const sIn = Number(inEl.value || 0);
       const sOut = Number(outEl.value || 0);
-      const projected = Number(sf.stock_before_entry || 0) + (isNaN(sIn) ? 0 : sIn) - (isNaN(sOut) ? 0 : sOut);
-      if (projected < 0) {
-        badgeEl.className = 'badge badge-red tabular';
-        badgeEl.textContent = 'Stok tidak cukup (' + projected + ')';
-      } else {
-        badgeEl.className = 'badge badge-green tabular';
-        badgeEl.textContent = 'Estimasi Stok Terakhir: (' + projected + ')';
+      if (!Number.isSafeInteger(sIn) || sIn < 0 || !Number.isSafeInteger(sOut) || sOut < 0) {
+        badgeEl.textContent = 'Isi jumlah unit bulat, minimal 0.';
+        return;
       }
+      badgeEl.textContent = U.formatServiceCounts({
+        service_in: sIn,
+        service_out: sOut,
+        cumulative_in: Number(sf.in_before_entry || 0) + sIn,
+        cumulative_out: Number(sf.out_before_entry || 0) + sOut,
+      });
     }
 
     function paint(data) {
       const isBackdate = data.isBackdate;
       const isHoliday = Boolean(data.isHoliday);
-      const sf = data.serviceForm || { initial_stock: 0, stock_before_entry: 0, service_in: 0, service_out: 0, complaints: [] };
+      const sf = data.serviceForm || { service_in: 0, service_out: 0, complaints: [] };
 
       let statusBanner = '';
       if (isHoliday) {
@@ -512,7 +512,7 @@
               U.ICONS.alert +
               '<div>' +
                 '<p class="banner-title">Pengajuan Backdate (' + U.formatDayDateId(data.entryDate) + ')</p>' +
-                '<p class="banner-desc">Data tanggal mundur membutuhkan persetujuan atasan 1 level sebelum dihitung di dashboard &amp; stok service. Wajib mengisi alasan di bawah.</p>' +
+                '<p class="banner-desc">Data tanggal mundur membutuhkan persetujuan atasan 1 level sebelum dihitung di dashboard. Wajib mengisi alasan di bawah.</p>' +
               '</div>' +
             '</div>' +
           '</div>';
@@ -596,17 +596,17 @@
             '<div class="card-header" style="margin-bottom:8px">' +
               '<div>' +
                 '<h2 class="card-title">Service In &amp; Service Out</h2>' +
-                '<p class="card-subtitle">Info mutasi stok service (tidak mengubah % Skor KPI). Stok Awal diatur oleh SPV: <strong class="tabular">' + sf.initial_stock + '</strong> &bull; Stok sebelum tanggal ini: <strong class="tabular">' + sf.stock_before_entry + '</strong></p>' +
+                '<p class="card-subtitle">Catat jumlah unit masuk dan keluar. Angka dalam kurung adalah akumulasi sejak tanggal 1.</p>' +
               '</div>' +
-              '<span id="projected-stock-badge" class="badge badge-green tabular">Estimasi Stok Terakhir: (' + (sf.stock_before_entry + sf.service_in - sf.service_out) + ')</span>' +
+              '<span id="service-counts-preview" class="badge badge-neutral tabular"></span>' +
             '</div>' +
             '<div class="grid-2">' +
               '<div>' +
-                '<label class="form-label" for="inp-service-in">Service In (+ Menambah Stok Service)</label>' +
+                '<label class="form-label" for="inp-service-in">Service In (Unit Masuk)</label>' +
                 '<input id="inp-service-in" class="input tabular" type="number" min="0" step="1" inputmode="numeric" value="' + U.esc(sf.service_in) + '" placeholder="0" />' +
               '</div>' +
               '<div>' +
-                '<label class="form-label" for="inp-service-out">Service Out (- Mengurangi Stok Service)</label>' +
+                '<label class="form-label" for="inp-service-out">Service Out (Unit Keluar)</label>' +
                 '<input id="inp-service-out" class="input tabular" type="number" min="0" step="1" inputmode="numeric" value="' + U.esc(sf.service_out) + '" placeholder="0" />' +
               '</div>' +
             '</div>' +
@@ -697,9 +697,9 @@
       const sInInp = container.querySelector('#inp-service-in');
       const sOutInp = container.querySelector('#inp-service-out');
       if (sInInp && sOutInp) {
-        sInInp.addEventListener('input', updateProjectedStockBadge);
-        sOutInp.addEventListener('input', updateProjectedStockBadge);
-        updateProjectedStockBadge();
+        sInInp.addEventListener('input', updateServiceCounts);
+        sOutInp.addEventListener('input', updateServiceCounts);
+        updateServiceCounts();
       }
 
       const addCmpBtn = container.querySelector('#btn-add-complaint');
@@ -742,8 +742,8 @@
 
           const serviceInVal = Number((sInInp && sInInp.value) || 0);
           const serviceOutVal = Number((sOutInp && sOutInp.value) || 0);
-          if (isNaN(serviceInVal) || serviceInVal < 0 || isNaN(serviceOutVal) || serviceOutVal < 0) {
-            errBox.innerHTML = '<div class="banner banner-error" role="alert"><div class="banner-content"><p class="banner-desc">Angka Service In dan Service Out tidak boleh kurang dari 0.</p></div></div>';
+          if (!Number.isSafeInteger(serviceInVal) || serviceInVal < 0 || !Number.isSafeInteger(serviceOutVal) || serviceOutVal < 0) {
+            errBox.innerHTML = '<div class="banner banner-error" role="alert"><div class="banner-content"><p class="banner-desc">Service In dan Service Out harus diisi dengan jumlah unit bulat, minimal 0.</p></div></div>';
             return;
           }
 

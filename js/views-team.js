@@ -1,8 +1,7 @@
 /**
  * Layar 5 & 7 (Dashboard Monitoring Tim & Report Per Sales — SPV & Sales Manager)
- *   - Menampilkan Service In / Out dengan Stok Terakhir di dalam kurung: In X · Out Y (Stok: Z)
+ *   - Menampilkan jumlah In/Out per periode dan akumulasi bulan masing-masing di dalam kurung
  *   - Menampilkan Daftar Komplain & Nomor SRO pada Daily, Weekly, dan Monthly
- *   - Fitur khusus SPV: Modal "Atur Stok Awal Service" untuk Sales bawahannya
  * Layar 6 (Inbox Approval Backdate — termasuk detail Service In/Out & Komplain/SRO)
  */
 (function (global) {
@@ -10,7 +9,7 @@
 
   function openMemberDetailModal(member, periodLabel) {
     const U = NS.utils;
-    const ops = member.service_ops || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0, complaints: [] };
+    const ops = member.service_ops || { complaint_count: 0, complaints: [] };
     const uRange = member.user_date_range;
     const rangeText = uRange
       ? (uRange.start === uRange.end ? U.formatDayDateId(uRange.start) : U.formatDateId(uRange.start) + ' – ' + U.formatDateId(uRange.end))
@@ -41,9 +40,8 @@
       '<div class="card mt-3" style="background:var(--bg-page)">' +
         '<div class="flex-between mb-2">' +
           '<strong class="text-sm">Info Service &amp; Komplain (Tidak Mengubah Skor)</strong>' +
-          '<span class="badge badge-neutral tabular">Stok Awal: ' + ops.initial_stock + '</span>' +
         '</div>' +
-        '<p class="text-sm tabular" style="margin:0 0 8px">Service In: <strong>' + ops.service_in + '</strong> &bull; Service Out: <strong>' + ops.service_out + '</strong> &bull; <strong style="color:var(--primary)">(Stok: ' + ops.ending_stock + ')</strong></p>' +
+        '<p class="text-sm tabular" style="margin:0 0 8px">' + U.esc(U.formatServiceCounts(ops)) + '</p>' +
         (!ops.complaints.length
           ? '<p class="text-xs text-muted" style="margin:0">Tidak ada komplain pada periode ini.</p>'
           : '<ul style="margin:0;padding-left:18px;font-size:12.5px">' +
@@ -73,101 +71,6 @@
     });
   }
 
-  /* Modal Pengaturan Stok Awal Service (Diisi oleh SPV) */
-  async function openInitialServiceStockModal(onSaved) {
-    const U = NS.utils;
-    NS.app.openModal({
-      title: 'Atur Stok Awal Service',
-      bodyHtml: '<div class="skeleton" style="height:180px"></div>',
-      footerHtml: '<button type="button" class="btn btn-secondary" data-close-modal>Tutup</button>',
-    });
-
-    const res = await NS.api.call('spv.serviceStock.list', {});
-    if (!res.ok) {
-      NS.app.openModal({
-        title: 'Atur Stok Awal Service',
-        bodyHtml: '<div class="banner banner-error"><div class="banner-content"><p class="banner-desc">' + U.esc(res.error) + '</p></div></div>',
-        footerHtml: '<button type="button" class="btn btn-secondary" data-close-modal>Tutup</button>',
-      });
-      return;
-    }
-
-    const items = res.data.items || [];
-    const rowsHtml = items.map(function (it) {
-      return (
-        '<tr>' +
-          '<td><strong>' + U.esc(it.name) + '</strong><div class="mt-2"><span class="badge badge-neutral">' + U.esc(U.roleLabel(it.role)) + '</span> ' + U.salesTypeBadge(it.sales_type) + '</div></td>' +
-          '<td><input type="number" min="0" step="1" class="input tabular stk-init-input" data-uid="' + U.esc(it.user_id) + '" data-in="' + it.total_service_in + '" data-out="' + it.total_service_out + '" value="' + U.esc(it.initial_service_stock) + '" style="max-width:110px" /></td>' +
-          '<td class="tabular text-xs">+' + it.total_service_in + ' / -' + it.total_service_out + '</td>' +
-          '<td class="tabular font-bold" id="stk-cur-' + U.esc(it.user_id) + '" style="color:var(--primary)">(' + it.current_stock + ')</td>' +
-        '</tr>'
-      );
-    }).join('');
-
-    NS.app.openModal({
-      title: 'Atur Stok Awal Service (SPV)',
-      bodyHtml:
-        '<p class="text-sm text-muted mb-3">Masukkan saldo <strong>Stok Awal Service</strong> yang sudah ada sebelumnya. Rumus otomatis: <code>Stok Terakhir = Stok Awal + Service In - Service Out</code>.</p>' +
-        '<div id="stk-modal-err"></div>' +
-        '<div class="table-wrap">' +
-          '<table class="table">' +
-            '<thead><tr><th>Nama</th><th>Stok Awal</th><th>Mutasi In/Out</th><th>Stok Saat Ini</th></tr></thead>' +
-            '<tbody>' + rowsHtml + '</tbody>' +
-          '</table>' +
-        '</div>',
-      footerHtml:
-        '<button type="button" class="btn btn-secondary" data-close-modal>Batal</button>' +
-        '<button type="button" id="btn-save-init-stock" class="btn btn-primary">Simpan Stok Awal</button>',
-      onMount: function (modalEl) {
-        modalEl.querySelectorAll('.stk-init-input').forEach(function (inp) {
-          inp.addEventListener('input', function () {
-            const uid = inp.getAttribute('data-uid');
-            const totIn = Number(inp.getAttribute('data-in') || 0);
-            const totOut = Number(inp.getAttribute('data-out') || 0);
-            const initVal = Number(inp.value || 0);
-            const curCell = modalEl.querySelector('#stk-cur-' + uid);
-            if (curCell) {
-              const cur = (isNaN(initVal) ? 0 : initVal) + totIn - totOut;
-              curCell.textContent = '(' + cur + ')';
-              curCell.style.color = cur < 0 ? 'var(--red-text)' : 'var(--primary)';
-            }
-          });
-        });
-
-        modalEl.querySelector('#btn-save-init-stock').addEventListener('click', async function (e) {
-          const btn = e.currentTarget;
-          const errBox = modalEl.querySelector('#stk-modal-err');
-          errBox.innerHTML = '';
-          const payloadItems = [];
-          let invalid = false;
-
-          modalEl.querySelectorAll('.stk-init-input').forEach(function (inp) {
-            const v = Number(inp.value);
-            if (inp.value === '' || isNaN(v) || v < 0) invalid = true;
-            payloadItems.push({ user_id: inp.getAttribute('data-uid'), initial_service_stock: v });
-          });
-
-          if (invalid) {
-            errBox.innerHTML = '<div class="banner banner-error"><div class="banner-content"><p class="banner-desc">Stok Awal harus berupa angka 0 atau lebih.</p></div></div>';
-            return;
-          }
-
-          btn.disabled = true;
-          btn.innerHTML = '<span class="spinner spinner-sm"></span> Menyimpan...';
-          const saveRes = await NS.api.call('spv.serviceStock.save', { items: payloadItems });
-          if (!saveRes.ok) {
-            btn.disabled = false;
-            btn.textContent = 'Simpan Stok Awal';
-            errBox.innerHTML = '<div class="banner banner-error"><div class="banner-content"><p class="banner-desc">' + U.esc(saveRes.error) + '</p></div></div>';
-            return;
-          }
-          NS.app.closeModal();
-          NS.app.toast(saveRes.data.message, 'success');
-          if (onSaved) onSaved();
-        });
-      },
-    });
-  }
 
   /* =========================================================================
    * LAYAR 5 & 7: DASHBOARD MONITORING TIM & REPORT PER SALES (SPV & MANAGER)
@@ -246,8 +149,7 @@
     }
 
     function formatServiceCellPlain(m) {
-      const ops = m.service_ops || { service_in: 0, service_out: 0, ending_stock: 0 };
-      return 'In: ' + ops.service_in + ' | Out: ' + ops.service_out + ' (' + ops.ending_stock + ')';
+      return U.formatServiceCounts(m.service_ops);
     }
 
     function doExport(format) {
@@ -257,7 +159,7 @@
 
       if (selectedUserId && members.length === 1) {
         const m = members[0];
-        const ops = m.service_ops || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaints: [] };
+        const ops = m.service_ops || { complaints: [] };
         const uRange = m.user_date_range || lastData.dateRange;
         const mRangeTxt = uRange.start === uRange.end ? U.formatDateId(uRange.start) : U.formatDateId(uRange.start) + ' - ' + U.formatDateId(uRange.end);
         const headers = ['Nama', 'Role', 'Tipe Sales', 'SPV', 'Periode', 'Rentang Tanggal', 'Kategori / Poin KPI', 'Target', 'Aktual / Keterangan', 'Pencapaian (%)'];
@@ -265,7 +167,7 @@
           return [m.name, U.roleLabel(m.role), m.sales_type, m.spv_name, period.toUpperCase(), mRangeTxt, k.kpi_name, k.target, k.actual, k.achievement_pct];
         });
         rows.push([m.name, U.roleLabel(m.role), m.sales_type, m.spv_name, period.toUpperCase(), mRangeTxt, 'RATA-RATA SKOR KPI', '', '', m.total_score]);
-        rows.push([m.name, U.roleLabel(m.role), m.sales_type, m.spv_name, period.toUpperCase(), mRangeTxt, 'SERVICE IN / OUT (STOK)', 'Stok Awal: ' + ops.initial_stock, formatServiceCellPlain(m), '-']);
+        rows.push([m.name, U.roleLabel(m.role), m.sales_type, m.spv_name, period.toUpperCase(), mRangeTxt, 'SERVICE IN / OUT (AKUMULASI BULAN)', '-', formatServiceCellPlain(m), '-']);
         (ops.complaints || []).forEach(function (c, idx) {
           rows.push([m.name, U.roleLabel(m.role), m.sales_type, m.spv_name, period.toUpperCase(), c.entry_date, 'KOMPLAIN #' + (idx + 1) + ' (' + c.sro_no + ')', '-', c.description, '-']);
         });
@@ -282,7 +184,7 @@
       }
 
       const inputColTitle = period === 'daily' ? 'Status Input (' + U.formatDateId(lastData.refDate) + ')' : 'Hari Terinput';
-      const headers = ['Rank', 'Nama', 'Role', 'Tipe Sales', 'SPV', inputColTitle, 'Rata-rata Skor KPI (%)', 'Status', 'Service In/Out (Stok)', 'Jumlah Komplain', 'Daftar SRO', 'Periode', 'Rentang Tanggal User'];
+      const headers = ['Rank', 'Nama', 'Role', 'Tipe Sales', 'SPV', inputColTitle, 'Rata-rata Skor KPI (%)', 'Status', 'Service In/Out (Akumulasi Bulan)', 'Jumlah Komplain', 'Daftar SRO', 'Periode', 'Rentang Tanggal User'];
 
       const rows = members.map(function (m) {
         const ops = m.service_ops || { complaint_count: 0, complaints: [] };
@@ -350,7 +252,7 @@
 
     function paint(data) {
       const sum = data.teamSummary || { totalMembers: 0, complianceEligibleCount: 0, averageScore: 0, submittedTodayCount: 0, onTrackCount: 0, pendingApprovalCount: 0, serviceOps: null };
-      const teamOps = sum.serviceOps || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0, complaints: [] };
+      const teamOps = sum.serviceOps || { complaint_count: 0, complaints: [] };
 
       const periodLabel =
         period === 'daily'
@@ -379,7 +281,6 @@
               '<button type="button" id="btn-spv-go-personal" class="segmented-btn">KPI Pribadi Saya</button>' +
             '</div>' +
             '<div class="flex-gap">' +
-              '<button type="button" id="btn-spv-init-stock" class="btn btn-secondary btn-sm">' + U.ICONS.sliders + ' Atur Stok Awal Service</button>' +
               (data.myPerformance && !data.myPerformance.is_holiday_today && !data.myPerformance.has_submitted_today
                 ? '<button type="button" id="btn-spv-quick-input" class="btn btn-primary btn-sm">+ Input KPI Pribadi</button>'
                 : '') +
@@ -395,7 +296,7 @@
           '<div class="stat-card"><div class="stat-label">' + (isManager ? 'Approval SPV Pending' : 'Approval Sales Pending') + '</div><div class="stat-value tabular" style="color:' + (sum.pendingApprovalCount > 0 ? 'var(--yellow-text)' : 'var(--text-primary)') + '">' + sum.pendingApprovalCount + '</div><div class="stat-sub"><button type="button" id="btn-jump-approval" style="color:var(--primary);font-weight:700;padding:0">Buka Inbox Approval &rarr;</button></div></div>' +
         '</div>';
 
-      // Blok Ringkasan Service In/Out (Stok Terakhir dalam kurung) & Daftar Komplain/SRO Tim (Daily, Weekly, Monthly)
+      // Ringkasan Service In/Out dan komplain tim untuk periode terpilih.
       const teamComplaintsListHtml = !teamOps.complaints.length
         ? '<p class="text-xs text-muted" style="margin:0">Tidak ada komplain pada periode ini.</p>'
         : '<div style="display:flex;flex-direction:column;gap:8px;max-height:175px;overflow-y:auto">' +
@@ -417,15 +318,12 @@
           '<div class="card">' +
             '<div class="flex-between mb-2">' +
               '<span class="text-xs font-bold text-muted">SERVICE IN &amp; SERVICE OUT (INFO — TIDAK MENGUBAH SKOR)</span>' +
-              '<span class="badge badge-neutral tabular">Stok Awal: ' + teamOps.initial_stock + '</span>' +
             '</div>' +
             '<div class="tabular font-bold" style="font-size:22px;color:var(--text-primary)">' +
-              'In: ' + teamOps.service_in + ' &bull; Out: ' + teamOps.service_out + ' ' +
-              '<span style="color:var(--primary)">(Stok: ' + teamOps.ending_stock + ')</span>' +
+              U.esc(U.formatServiceCounts(teamOps)) +
             '</div>' +
             '<div class="flex-between mt-2">' +
-              '<span class="text-xs text-muted">Angka di dalam kurung adalah stok service terakhir s/d akhir periode terpilih.</span>' +
-              (!isManager ? '' : '<button type="button" id="btn-mgr-view-stock" class="btn btn-ghost btn-sm" style="min-height:28px;font-size:12px;color:var(--primary)">Lihat Stok Awal</button>') +
+              '<span class="text-xs text-muted">Dalam kurung: akumulasi sejak tanggal 1 di bulan akhir periode.</span>' +
             '</div>' +
           '</div>' +
           '<div class="card">' +
@@ -442,7 +340,7 @@
       let singleSalesReportHtml = '';
       if (selectedUserId && visibleMembers.length === 1) {
         const focused = visibleMembers[0];
-        const fOps = focused.service_ops || { initial_stock: 0, service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0 };
+        const fOps = focused.service_ops || { complaint_count: 0 };
         const fRange = focused.user_date_range || data.dateRange;
         const fRangeTxt = fRange.start === fRange.end ? U.formatDayDateId(fRange.start) : U.formatDateId(fRange.start) + ' – ' + U.formatDateId(fRange.end);
         singleSalesReportHtml =
@@ -454,7 +352,7 @@
                   U.salesTypeBadge(focused.sales_type) +
                   U.statusColorBadge(focused.status_color) +
                 '</div>' +
-                '<p class="card-subtitle">' + U.esc(periodLabel) + ' (' + U.esc(fRangeTxt) + ') &bull; Service In ' + fOps.service_in + ' / Out ' + fOps.service_out + ' <strong>(Stok: ' + fOps.ending_stock + ')</strong> &bull; ' + fOps.complaint_count + ' Komplain</p>' +
+                '<p class="card-subtitle">' + U.esc(periodLabel) + ' (' + U.esc(fRangeTxt) + ') &bull; ' + U.esc(U.formatServiceCounts(fOps)) + ' &bull; ' + fOps.complaint_count + ' Komplain</p>' +
               '</div>' +
               '<button type="button" id="btn-clear-selected-user" class="btn btn-secondary btn-sm">&larr; Tampilkan Semua Sales</button>' +
             '</div>' +
@@ -493,7 +391,7 @@
       } else {
         const tableRows = visibleMembers.map(function (m) {
           const rankClass = m.rank === 1 ? 'rank-1' : m.rank === 2 ? 'rank-2' : m.rank === 3 ? 'rank-3' : '';
-          const mOps = m.service_ops || { service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0 };
+          const mOps = m.service_ops || { complaint_count: 0 };
           return (
             '<tr>' +
               '<td><span class="rank-circle ' + rankClass + '">' + m.rank + '</span></td>' +
@@ -501,7 +399,7 @@
               '<td>' + (isManager ? '<span class="badge badge-neutral">' + U.esc(U.roleLabel(m.role)) + '</span> ' : '') + U.salesTypeBadge(m.sales_type) + '</td>' +
               (isManager ? '<td>' + U.esc(m.spv_name) + '</td>' : '') +
               '<td>' + formatMemberInputStatusBadge(m) + '</td>' +
-              '<td class="tabular text-sm">In ' + mOps.service_in + ' / Out ' + mOps.service_out + ' <strong style="color:var(--primary)">(' + mOps.ending_stock + ')</strong>' +
+              '<td class="tabular text-sm">' + U.esc(U.formatServiceCounts(mOps)) +
                 (mOps.complaint_count > 0 ? '<div class="mt-2"><span class="badge badge-yellow">' + mOps.complaint_count + ' Komplain</span></div>' : '') +
               '</td>' +
               '<td class="tabular font-bold" style="font-size:15px">' + U.esc(U.formatPercent(m.total_score)) + '</td>' +
@@ -513,7 +411,7 @@
 
         const mobileCards = visibleMembers.map(function (m) {
           const rankClass = m.rank === 1 ? 'rank-1' : m.rank === 2 ? 'rank-2' : m.rank === 3 ? 'rank-3' : '';
-          const mOps = m.service_ops || { service_in: 0, service_out: 0, ending_stock: 0, complaint_count: 0 };
+          const mOps = m.service_ops || { complaint_count: 0 };
           return (
             '<div class="stack-card">' +
               '<div class="stack-card-head">' +
@@ -530,7 +428,7 @@
                 '</div>' +
                 '<strong class="tabular" style="font-size:18px;color:var(--primary)">' + U.esc(U.formatPercent(m.total_score)) + '</strong>' +
               '</div>' +
-              '<div class="text-xs tabular mb-2">Service: In ' + mOps.service_in + ' / Out ' + mOps.service_out + ' <strong style="color:var(--primary)">(Stok: ' + mOps.ending_stock + ')</strong> &bull; ' + mOps.complaint_count + ' Komplain</div>' +
+              '<div class="text-xs tabular mb-2">' + U.esc(U.formatServiceCounts(mOps)) + ' &bull; ' + mOps.complaint_count + ' Komplain</div>' +
               '<div class="flex-between text-xs text-muted">' +
                 '<span>' + (isManager ? 'SPV: ' + U.esc(m.spv_name) + ' &bull; ' : '') + formatMemberInputStatusPlain(m) + '</span>' +
                 '<button type="button" class="btn btn-secondary btn-sm btn-member-detail" data-uid="' + U.esc(m.user_id) + '">Rincian</button>' +
@@ -544,7 +442,7 @@
             '<div class="card-header">' +
               '<div>' +
                 '<h2 class="card-title">' + (isManager ? 'Leaderboard &amp; Report Per Sales' : 'Leaderboard &amp; Report Sales Bawahanku') + '</h2>' +
-                '<p class="card-subtitle">' + U.esc(periodLabel) + ' (' + U.esc(rangeText) + ') — Kolom Service menampilkan stok terakhir di dalam kurung</p>' +
+                '<p class="card-subtitle">' + U.esc(periodLabel) + ' (' + U.esc(rangeText) + ') &bull; Angka dalam kurung menunjukkan akumulasi bulan.</p>' +
               '</div>' +
             '</div>' +
             '<div class="desktop-only table-wrap">' +
@@ -554,7 +452,7 @@
                   '<th>Nama</th><th>' + (isManager ? 'Role &amp; Tipe' : 'Tipe Sales') + '</th>' +
                   (isManager ? '<th>SPV</th>' : '') +
                   '<th>' + U.esc(inputColHeader) + '</th>' +
-                  '<th>Service In/Out (Stok)</th>' +
+                  '<th>Service In/Out</th>' +
                   '<th>Skor KPI</th>' +
                   '<th>Status</th>' +
                   '<th>Detail</th>' +
@@ -686,10 +584,6 @@
       if (spvPersonalBtn) spvPersonalBtn.addEventListener('click', function () { NS.app.navigate('my-kpi'); });
       const spvQuickInp = container.querySelector('#btn-spv-quick-input');
       if (spvQuickInp) spvQuickInp.addEventListener('click', function () { NS.app.navigate('input'); });
-      const spvInitStockBtn = container.querySelector('#btn-spv-init-stock');
-      if (spvInitStockBtn) spvInitStockBtn.addEventListener('click', function () { openInitialServiceStockModal(load); });
-      const mgrInitStockBtn = container.querySelector('#btn-mgr-view-stock');
-      if (mgrInitStockBtn) mgrInitStockBtn.addEventListener('click', function () { openInitialServiceStockModal(load); });
 
       container.querySelectorAll('[data-period]').forEach(function (btn) {
         btn.addEventListener('click', function () {
