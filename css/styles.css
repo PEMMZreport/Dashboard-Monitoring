@@ -1702,6 +1702,50 @@ a:hover {
   color: var(--text-secondary);
 }
 
+.lead-status-donut {
+  position: relative;
+  flex: 0 0 128px;
+}
+
+.lead-status-donut svg {
+  display: block;
+}
+
+.lead-status-total {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  pointer-events: none;
+}
+
+.lead-status-total strong {
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.lead-status-slice {
+  pointer-events: visibleStroke;
+  cursor: pointer;
+}
+
+.lead-status-slice.is-muted {
+  opacity: 0.35;
+}
+
+.lead-status-option {
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+.lead-status-option:hover:not(:disabled),
+.lead-status-option[aria-pressed="true"] {
+  background: var(--bg-subtle);
+}
+
 .chart-divider {
   border: none;
   border-top: 1px solid var(--border);

@@ -571,6 +571,140 @@
     return { salespeople: salespeople, categories: categories };
   }
 
+  function leadService(db) {
+    function readLeads() {
+      return (db.leads || []).slice();
+    }
+
+    function writeLeads(rows) {
+      db.leads = rows;
+      saveDb(db);
+    }
+
+    function hasLeadInput(lead) {
+      return lead && ['name', 'phone', 'needs', 'temperature', 'outcome', 'follow_up', 'notes'].some(function (field) {
+        return String(lead[field] ?? '').trim() !== '';
+      });
+    }
+
+    function normalizeLeadPhone(value) {
+      const text = String(value ?? '').trim();
+      if (!/^\+?[\d\s.()-]+$/.test(text)) return '';
+      let digits = text.replace(/\D/g, '');
+      if (digits.startsWith('00')) digits = digits.slice(2);
+      if (digits.startsWith('0')) digits = '62' + digits.slice(1);
+      if (!text.startsWith('+') && digits.startsWith('8')) digits = '62' + digits;
+      return /^[1-9]\d{7,14}$/.test(digits) ? digits : '';
+    }
+
+    function validateLeadInput(payload) {
+      const lead = {};
+      ['name', 'needs', 'temperature', 'outcome', 'follow_up', 'notes'].forEach(function (field) {
+        lead[field] = String(payload[field] ?? '').trim();
+      });
+      lead.phone = normalizeLeadPhone(payload.phone);
+      if (!lead.name || !lead.needs || !lead.phone) {
+        return { ok: false, error: 'Isi nama, kebutuhan customer, dan nomor HP/WhatsApp yang valid.' };
+      }
+      if (!['Cold', 'Warm', 'Hot'].includes(lead.temperature)) return { ok: false, error: 'Pilih CWH: Cold, Warm, atau Hot.' };
+      if (lead.outcome && !['Win', 'Lost', 'Negotiation'].includes(lead.outcome)) return { ok: false, error: 'Hasil lead tidak valid.' };
+      if (lead.follow_up && (!/^\d{4}-\d{2}-\d{2}$/.test(lead.follow_up) || NS.engine.addDays(lead.follow_up, 0) !== lead.follow_up)) {
+        return { ok: false, error: 'Tanggal follow-up tidak valid.' };
+      }
+      return { ok: true, lead: lead };
+    }
+
+    function leadScope(me, users) {
+      return new Set([String(me.user_id)].concat(me.role === 'SPV' ? users.filter(function (user) {
+        return user.role === 'SALES' && String(user.spv_id) === String(me.user_id);
+      }).map(function (user) { return String(user.user_id); }) : []));
+    }
+
+    function publicLead(lead, ownerName) {
+      const result = Object.assign({}, lead, { phone: '+' + lead.phone, owner_name: ownerName || '' });
+      delete result.daily_batch_id;
+      return result;
+    }
+
+    function duplicateLead(me, lead, scope) {
+      const visible = me.role === 'MANAGER' || scope.has(String(lead.owner_id));
+      return {
+        ok: false,
+        code: 'LEAD_DUPLICATE',
+        lead_id: visible ? lead.lead_id : undefined,
+        error: visible ? 'Nomor HP sudah terdaftar di Leads.' : 'Nomor HP sudah terdaftar. Hubungi SPV atau Manager.',
+      };
+    }
+
+    function handleLeadsList(me) {
+      const users = db.users;
+      const scope = leadScope(me, users);
+      const ownerNames = new Map(users.map(function (user) { return [String(user.user_id), user.name]; }));
+      const rows = readLeads().filter(function (lead) {
+        return me.role === 'MANAGER' || scope.has(String(lead.owner_id));
+      }).map(function (lead) { return publicLead(lead, ownerNames.get(String(lead.owner_id))); });
+      rows.sort(function (a, b) { return String(b.updated_at).localeCompare(String(a.updated_at)); });
+      return { ok: true, data: { leads: rows } };
+    }
+
+    function handleLeadSave(me, payload) {
+      if (me.role !== 'SALES' && me.role !== 'SPV') return { ok: false, error: 'Akun ini hanya bisa melihat Leads.' };
+      const rows = readLeads();
+      const scope = leadScope(me, db.users);
+      const leadId = String(payload.lead_id || '');
+      const existing = rows.find(function (row) { return row.lead_id === leadId; });
+      if (leadId && (!existing || !scope.has(String(existing.owner_id)))) {
+        return { ok: false, error: 'Lead tidak tersedia untuk akun ini.' };
+      }
+      if (existing && String(payload.updated_at || '') !== String(existing.updated_at)) {
+        return { ok: false, error: 'Lead sudah diperbarui. Tutup form dan muat ulang Leads.' };
+      }
+      const checked = validateLeadInput(payload);
+      if (!checked.ok) return checked;
+      const duplicate = rows.find(function (row) {
+        return row.lead_id !== leadId && row.phone === checked.lead.phone;
+      });
+      if (duplicate) return duplicateLead(me, duplicate, scope);
+      const now = new Date().toISOString();
+      if (existing) {
+        Object.assign(existing, checked.lead, { updated_at: now });
+      } else {
+        rows.push(Object.assign(checked.lead, {
+          lead_id: id('LEAD'), owner_id: me.user_id, lead_date: NS.utils.getTodayWibClient(), created_at: now, updated_at: now,
+        }));
+      }
+      writeLeads(rows);
+      return { ok: true, data: { message: existing ? 'Lead diperbarui.' : 'Lead ditambahkan.' } };
+    }
+
+    function prepareDailyLeads(me, entryDate, batchId, drafts) {
+      const rows = readLeads();
+      const scope = leadScope(me, db.users);
+      const byPhone = new Map(rows.map(function (row) { return [row.phone, row]; }));
+      const seen = new Set();
+      let added = 0;
+      for (let i = 0; i < drafts.length; i++) {
+        const checked = validateLeadInput(drafts[i]);
+        if (!checked.ok) return { ok: false, error: 'Lead ' + (i + 1) + '. ' + checked.error };
+        const lead = checked.lead;
+        if (seen.has(lead.phone)) return { ok: false, error: 'Nomor HP yang sama muncul pada beberapa lead di form Daily.' };
+        seen.add(lead.phone);
+        const existing = byPhone.get(lead.phone);
+        if (existing) {
+          if (existing.daily_batch_id === batchId) continue;
+          return duplicateLead(me, existing, scope);
+        }
+        const now = new Date().toISOString();
+        rows.push(Object.assign(lead, {
+          lead_id: id('LEAD'), owner_id: me.user_id, lead_date: entryDate, created_at: now, updated_at: now, daily_batch_id: batchId,
+        }));
+        added++;
+      }
+      return { ok: true, rows: rows, added: added };
+    }
+    return { list: handleLeadsList, save: handleLeadSave, prepareDaily: prepareDailyLeads, hasInput: hasLeadInput, publicLead: publicLead };
+  }
+
   async function request(action, token, payload) {
     await new Promise(function (r) { setTimeout(r, 140); });
 
@@ -893,6 +1027,9 @@
       };
     }
 
+    if (action === 'leads.list') return leadService(db).list(me);
+    if (action === 'leads.save') return leadService(db).save(me, p);
+
     if (action === 'achievement.getForm') {
       const entryDate = p.entryDate || todayWib;
       if (entryDate > todayWib) return { ok: false, error: 'Tidak diperbolehkan memilih tanggal masa depan.' };
@@ -950,6 +1087,9 @@
           hasExistingApproved: Object.keys(appMap).length > 0,
           hasExistingPending: Object.keys(pendMap).length > 0,
           pendingReason: pendReason,
+          dailyLeads: (db.leads || []).filter(function (lead) {
+            return lead.owner_id === me.user_id && lead.lead_date === entryDate;
+          }).map(function (lead) { return leadService(db).publicLead(lead, me.name); }),
           omzet: {
             existing_approved: findRecordedOmzet(appMap, kpiMap),
             existing_pending: findRecordedOmzet(pendMap, kpiMap),
@@ -989,7 +1129,19 @@
       const entryDate = p.entryDate;
 
       const isBackdate = check.isBackdate;
-      const bid = id('BAT');
+      const requestId = String(p.leadRequestId || '');
+      const bid = /^[a-zA-Z0-9-]{12,80}$/.test(requestId) ? 'BAT-L-' + me.user_id + '-' + requestId + '-' + entryDate : id('BAT');
+      const service = leadService(db);
+      const drafts = Array.isArray(p.leads) ? p.leads.filter(service.hasInput) : [];
+      const newLeads = drafts.length ? service.prepareDaily(me, entryDate, bid, drafts) : null;
+      if (newLeads && !newLeads.ok) return newLeads;
+      if (db.achievements.some(function (row) { return row.batch_id === bid; })) {
+        if (newLeads && newLeads.added) {
+          db.leads = newLeads.rows;
+          saveDb(db);
+        }
+        return { ok: true, data: { batch_id: bid, is_backdate: isBackdate, message: 'Pencapaian dan lead tersimpan.' } };
+      }
       const nowIso = new Date().toISOString();
 
       if (!isBackdate) {
@@ -1040,6 +1192,7 @@
         reviewed_at: '',
       });
 
+      if (newLeads && newLeads.added) db.leads = newLeads.rows;
       saveDb(db);
       return {
         ok: true,

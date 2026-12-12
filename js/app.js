@@ -18,11 +18,13 @@
 
   function getNavItems(role) {
     const I = NS.utils.ICONS;
+    const leads = { id: 'leads', label: 'Leads', mobileLabel: 'Leads', icon: I.users };
     if (role === 'SALES') {
       return [
         { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dashboard', icon: I.dashboard },
         { id: 'input', label: 'Input Pencapaian', mobileLabel: 'Input KPI', icon: I.plusCircle, cta: true },
         { id: 'history', label: 'Riwayat & Status', mobileLabel: 'Riwayat', icon: I.clock },
+        leads,
       ];
     }
     if (role === 'SPV') {
@@ -32,6 +34,7 @@
         { id: 'input', label: 'Input Pencapaian', mobileLabel: 'Input KPI', icon: I.plusCircle, cta: true },
         { id: 'approval', label: 'Inbox Approval', mobileLabel: 'Approval', icon: I.checkSquare, badge: true },
         { id: 'history', label: 'Riwayat Saya', mobileLabel: 'Riwayat', icon: I.clock, desktopOnly: true },
+        leads,
       ];
     }
     // MANAGER
@@ -40,6 +43,7 @@
       { id: 'approval', label: 'Inbox Approval SPV', mobileLabel: 'Approval', icon: I.checkSquare, badge: true },
       { id: 'kpi-setup', label: 'Master KPI & Target', mobileLabel: 'KPI & Target', icon: I.sliders },
       { id: 'users', label: 'Manajemen User', mobileLabel: 'Tim & User', icon: I.users },
+      leads,
     ];
   }
 
@@ -53,6 +57,7 @@
       approval: role === 'MANAGER' ? 'Inbox Approval SPV' : 'Inbox Approval Tim Sales',
       'kpi-setup': 'Master KPI & Target Individu',
       users: 'Manajemen User & Mapping',
+      leads: 'Leads',
     };
     return map[route] || 'Sales KPI Monitoring';
   }
@@ -243,6 +248,8 @@
       NS.viewsTeam.renderApprovalInbox(content, state);
     } else if (state.route === 'users') {
       NS.viewsAdmin.renderUsersManagement(content, state);
+    } else if (state.route === 'leads') {
+      NS.viewsLeads.render(content, state);
     } else if (state.route === 'kpi-setup') {
       NS.viewsAdmin.renderKpiAndTargetSetup(content, state);
     } else {

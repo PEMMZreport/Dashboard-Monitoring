@@ -646,6 +646,7 @@
             inputsHtml +
             serviceCardHtml +
             complaintsCardHtml +
+            '<section class="card mb-3" data-daily-leads></section>' +
             reasonHtml +
             '<div class="sticky-action-bar">' +
               '<div class="text-xs text-muted">' +
@@ -713,10 +714,13 @@
 
       const form = container.querySelector('#achievement-form');
       if (form) {
+        const getLeads = NS.viewsLeads.mountDaily(form.querySelector('[data-daily-leads]'), data.dailyLeads || []);
+        const leadRequestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
         form.addEventListener('submit', async function (e) {
           e.preventDefault();
           const errBox = container.querySelector('#form-error-box');
           errBox.innerHTML = '';
+          errBox.className = '';
 
           const entries = [];
           let hasInvalid = false;
@@ -778,12 +782,14 @@
             service_in: serviceInVal,
             service_out: serviceOutVal,
             complaints: nonEmptyComplaints,
+            leads: getLeads(),
+            leadRequestId: leadRequestId,
           });
 
           if (!res.ok) {
             btn.disabled = false;
             btn.textContent = isBackdate ? 'Ajukan backdate ke atasan' : 'Simpan pencapaian';
-            errBox.innerHTML = '<div class="banner banner-error" role="alert"><div class="banner-content"><p class="banner-desc">' + U.esc(res.error) + '</p></div></div>';
+            NS.viewsLeads.showError(errBox, res);
             return;
           }
 
